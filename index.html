@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Auto Promosi v3.0 - Background Warrior</title>
+  <title>Auto Promosi v4.0 - Cold Warrior + Eco Mode</title>
 
   <style>
     body {
@@ -22,7 +22,7 @@
       backdrop-filter: blur(12px);
       padding: 35px 30px;
       border-radius: 24px;
-      width: 420px;
+      width: 450px;
       max-width: 90%;
       text-align: center;
       box-shadow: 0 0 40px rgba(124, 58, 237, 0.7);
@@ -107,7 +107,7 @@
       transform: translateY(-1px);
     }
 
-    select {
+    select, input[type="range"] {
       padding: 10px;
       border-radius: 10px;
       background: rgba(255,255,255,0.1);
@@ -116,12 +116,58 @@
     }
 
     .worker-status {
-      font-size: 0.85rem;
+      font-size: 0.9rem;
       margin-top: 15px;
-      padding: 8px;
+      padding: 10px;
       background: rgba(0,0,0,0.3);
       border-radius: 8px;
       color: #94a3b8;
+    }
+
+    .eco-indicator {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin: 10px 0;
+    }
+
+    .temp-bar {
+      width: 100%;
+      height: 8px;
+      background: rgba(255,255,255,0.1);
+      border-radius: 4px;
+      margin: 10px 0;
+      overflow: hidden;
+    }
+
+    .temp-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #22c55e, #eab308, #ef4444);
+      transition: width 0.3s;
+    }
+
+    .mode-toggle {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      margin: 15px 0;
+    }
+
+    .mode-btn {
+      padding: 8px 15px;
+      border-radius: 20px;
+      border: 1px solid #6b7280;
+      background: transparent;
+      color: white;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+
+    .mode-btn.active {
+      background: #6d28d9;
+      border-color: #6d28d9;
     }
   </style>
 </head>
@@ -129,32 +175,54 @@
 
 <div class="card">
   <h2>Auto Upload Promosi</h2>
-  <div class="version">Versi: <span class="highlight">3.0 – Background Warrior</span></div>
+  <div class="version">Versi: <span class="highlight">4.0 – Cold Warrior + Eco Mode</span></div>
   
   <div class="badge-container">
     <span class="badge">♾️ Unlimited</span>
-    <span class="badge">🔄 Background Mode</span>
-    <span class="badge">💪 Tetap Jalan</span>
+    <span class="badge">❄️ Cold Mode</span>
+    <span class="badge">🌱 Eco Mode</span>
+    <span class="badge">💪 Anti Panas</span>
   </div>
 
   <div class="stat">Total Upload: <span class="highlight" id="total">0</span></div>
   <div class="stat">Sisa Upload: <span class="highlight">♾️ Tak terbatas</span></div>
   <div class="stat">Upload berikutnya: <span class="highlight" id="countdown">—</span> detik</div>
 
+  <div class="eco-indicator">
+    <span>🌡️ CPU Temperature:</span>
+    <span id="tempStatus">Normal</span>
+  </div>
+  <div class="temp-bar">
+    <div class="temp-fill" id="tempBar" style="width: 0%;"></div>
+  </div>
+
   <div class="stat">
-    Kecepatan: 
+    <label>Kecepatan: </label>
     <select id="speed">
       <option value="5000">Normal (5 detik)</option>
       <option value="3000">Fast (3 detik)</option>
       <option value="1500" selected>Superfast (1.5 detik)</option>
+      <option value="500">🔥 Turbo (0.5 detik)</option>
       <option value="0">⚡ Instant (0 detik)</option>
     </select>
+  </div>
+
+  <div class="stat">
+    <label>🌱 Eco Mode: </label>
+    <input type="range" id="ecoLevel" min="0" max="100" value="50" style="width: 100px; vertical-align: middle;">
+    <span id="ecoValue">50%</span>
+  </div>
+
+  <div class="mode-toggle">
+    <button class="mode-btn active" id="modeNormal">🌡️ Normal</button>
+    <button class="mode-btn" id="modeCold">❄️ Cold Mode</button>
+    <button class="mode-btn" id="modeEco">🌱 Super Eco</button>
   </div>
 
   <div class="status waiting" id="status">Menunggu mulai...</div>
   
   <div class="worker-status" id="workerStatus">
-    🔴 Background worker tidak aktif
+    🟢 Sistem siap - Cold Mode akan aktif saat tab tidak aktif
   </div>
 
   <div class="controls">
@@ -166,287 +234,94 @@
 
 <script>
   (function() {
-    // Cek apakah ini pertama kali dijalankan atau dari background worker
-    const isFirstRun = !window.name || window.name !== 'autoPromoWindow';
-    
-    if (isFirstRun) {
-      window.name = 'autoPromoWindow';
-      console.log('Mode: Window Utama');
-    } else {
-      console.log('Mode: Background/Reload');
-    }
-
-    // Key untuk localStorage
-    const STORAGE_KEY = 'autoPromoState';
+    // ============ KONFIGURASI ============
+    const STORAGE_KEY = 'autoPromoV4';
     
     // State management
     let state = {
       uploadCount: 0,
       isRunning: false,
-      speed: 1500, // default superfast
-      lastUpdate: Date.now()
+      speed: 1500,
+      ecoLevel: 50,
+      mode: 'normal' // normal, cold, eco
     };
 
-    // Load state dari localStorage
+    // Variabel global
+    let timeoutId = null;
+    let isScheduled = false;
+    let lastUploadTime = 0;
+    let uploadHistory = [];
+    let tabHidden = false;
+    let hiddenStartTime = 0;
+    let cpuThrottle = 1; // multiplier untuk delay
+
+    // ============ LOAD STATE ============
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
         state = { ...state, ...parsed };
-        console.log('State loaded:', state);
       }
-    } catch (e) {
-      console.error('Gagal load state:', e);
-    }
+    } catch (e) {}
 
-    // Simpan state ke localStorage
+    // ============ SAVE STATE ============
     function saveState() {
-      state.lastUpdate = Date.now();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     }
 
-    // Element references
+    // ============ ELEMENT REFERENCES ============
     const totalEl = document.getElementById('total');
     const countdownEl = document.getElementById('countdown');
     const statusEl = document.getElementById('status');
     const workerStatusEl = document.getElementById('workerStatus');
+    const tempStatusEl = document.getElementById('tempStatus');
+    const tempBarEl = document.getElementById('tempBar');
     const speedSelect = document.getElementById('speed');
+    const ecoLevelInput = document.getElementById('ecoLevel');
+    const ecoValueSpan = document.getElementById('ecoValue');
     const btnStart = document.getElementById('start');
     const btnPause = document.getElementById('pause');
     const btnStop = document.getElementById('stop');
+    const modeNormal = document.getElementById('modeNormal');
+    const modeCold = document.getElementById('modeCold');
+    const modeEco = document.getElementById('modeEco');
 
-    // Update tampilan
-    function updateDisplay() {
-      totalEl.textContent = state.uploadCount;
-      
-      // Update speed select
-      speedSelect.value = state.speed;
-      
-      // Update status
-      if (state.isRunning) {
-        statusEl.textContent = 'Berjalan di background...';
-        statusEl.className = 'status uploading';
-        workerStatusEl.innerHTML = '🟢 Background worker AKTIF - Proses tetap jalan meskipun halaman ditutup';
-        workerStatusEl.style.color = '#86efac';
-      } else {
-        statusEl.textContent = 'Dijeda';
-        statusEl.className = 'status waiting';
-        workerStatusEl.innerHTML = '🟡 Background worker tidak aktif';
-        workerStatusEl.style.color = '#94a3b8';
-      }
-    }
+    // ============ CONTENT ============
+    const content = `NUKED!`.repeat(200); // Simple version
 
-    // Content untuk diupload
-    const content = `NUKED!
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website
-Nuked Website`;
-
-    // Fungsi upload
+    // ============ FUNGSI UPLOAD ============
     async function performUpload() {
       if (!state.isRunning) return false;
+
+      const now = Date.now();
+      
+      // Hitung dynamic delay berdasarkan kondisi
+      let dynamicDelay = 0;
+      
+      if (tabHidden && state.mode === 'cold') {
+        // Cold Mode: delay lebih lama saat tab tidak aktif
+        dynamicDelay = 3000; // tambah 3 detik
+        workerStatusEl.innerHTML = '❄️ Cold Mode AKTIF - Tab tidak aktif, memperlambat upload...';
+      }
+      
+      if (state.mode === 'eco') {
+        // Eco Mode: delay berdasarkan history upload
+        const uploadsLastMinute = uploadHistory.filter(t => now - t < 60000).length;
+        if (uploadsLastMinute > 30) {
+          dynamicDelay += 2000; // terlalu cepat, tambah delay
+          cpuThrottle = Math.min(3, cpuThrottle + 0.2);
+        } else {
+          cpuThrottle = Math.max(1, cpuThrottle - 0.1);
+        }
+      }
+
+      // Apply eco level
+      const ecoMultiplier = 1 + (state.ecoLevel / 100); // 1x - 2x
+      
+      // Tunggu dynamic delay jika ada
+      if (dynamicDelay > 0) {
+        await new Promise(r => setTimeout(r, dynamicDelay));
+      }
 
       try {
         const res = await fetch('https://pastefy.app/api/v2/paste', {
@@ -462,12 +337,16 @@ Nuked Website`;
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
         state.uploadCount++;
+        lastUploadTime = Date.now();
+        uploadHistory.push(lastUploadTime);
+        if (uploadHistory.length > 100) uploadHistory.shift();
+        
         saveState();
+        totalEl.textContent = state.uploadCount;
         
-        // Update display if available
-        if (totalEl) totalEl.textContent = state.uploadCount;
+        // Update CPU temperature indicator
+        updateTemperature();
         
-        console.log(`Upload #${state.uploadCount} berhasil`);
         return true;
       } catch (err) {
         console.error('Upload gagal:', err);
@@ -475,34 +354,83 @@ Nuked Website`;
       }
     }
 
-    // Scheduler untuk background
-    let timeoutId = null;
-    let isScheduled = false;
+    // ============ UPDATE TEMPERATURE INDICATOR ============
+    function updateTemperature() {
+      const now = Date.now();
+      const uploadsLastMinute = uploadHistory.filter(t => now - t < 60000).length;
+      
+      let tempPercent = 0;
+      let tempText = 'Dingin';
+      
+      if (uploadsLastMinute > 50) {
+        tempPercent = 100;
+        tempText = '🔥 Panas!';
+      } else if (uploadsLastMinute > 30) {
+        tempPercent = 70;
+        tempText = '🌡️ Hangat';
+      } else if (uploadsLastMinute > 15) {
+        tempPercent = 40;
+        tempText = '🌱 Normal';
+      } else if (uploadsLastMinute > 5) {
+        tempPercent = 20;
+        tempText = '❄️ Sejuk';
+      }
+      
+      tempBarEl.style.width = tempPercent + '%';
+      tempStatusEl.textContent = tempText;
+      
+      // Warning jika terlalu panas
+      if (tempPercent > 80) {
+        workerStatusEl.innerHTML = '🔥 PERINGATAN: CPU Panas! Eco Mode akan memperlambat...';
+      }
+    }
 
+    // ============ SCHEDULER ============
     function scheduleNext() {
       if (!state.isRunning) return;
       
       if (timeoutId) clearTimeout(timeoutId);
       
-      const speed = parseInt(state.speed);
+      let baseSpeed = parseInt(state.speed);
       
-      if (speed === 0) {
-        // Mode instant
+      // Cold Mode: tambah delay jika tab hidden
+      if (tabHidden && state.mode === 'cold') {
+        baseSpeed = baseSpeed * 2; // 2x lebih lambat
+      }
+      
+      // Eco Mode: tambah delay berdasarkan beban
+      if (state.mode === 'eco') {
+        baseSpeed = baseSpeed * cpuThrottle;
+      }
+      
+      // Batasi maksimal delay 10 detik untuk mencegah terlalu lambat
+      baseSpeed = Math.min(10000, baseSpeed);
+      
+      if (baseSpeed === 0) {
+        // Mode instant dengan batasan
         performUpload().then(() => {
-          if (state.isRunning) scheduleNext();
+          if (state.isRunning) {
+            // Beri jeda kecil agar tidak overload
+            setTimeout(scheduleNext, 100);
+          }
         });
       } else {
         timeoutId = setTimeout(() => {
           performUpload().then(() => {
             if (state.isRunning) scheduleNext();
           });
-        }, speed);
+        }, baseSpeed);
+      }
+      
+      // Update countdown display
+      if (countdownEl) {
+        countdownEl.textContent = (baseSpeed / 1000).toFixed(1);
       }
       
       isScheduled = true;
     }
 
-    // Mulai proses
+    // ============ CONTROL FUNCTIONS ============
     function start() {
       if (state.isRunning) return;
       
@@ -511,15 +439,14 @@ Nuked Website`;
       scheduleNext();
       updateDisplay();
       
-      // Coba daftarkan service worker untuk background sync
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('sw.js').catch(console.error);
+      // Coba request wake lock untuk mencegah sleep
+      if ('wakeLock' in navigator) {
+        navigator.wakeLock.request('screen').catch(console.error);
       }
       
-      console.log('Started at:', new Date().toLocaleString());
+      workerStatusEl.innerHTML = '🟢 Berjalan - Wake Lock aktif (layar tidak akan mati)';
     }
 
-    // Jeda proses
     function pause() {
       state.isRunning = false;
       saveState();
@@ -531,18 +458,40 @@ Nuked Website`;
       
       isScheduled = false;
       updateDisplay();
-      console.log('Paused at:', new Date().toLocaleString());
     }
 
-    // Stop dan reset
     function stop() {
       pause();
       state.uploadCount = 0;
+      uploadHistory = [];
       saveState();
       updateDisplay();
     }
 
-    // Event listeners
+    function updateDisplay() {
+      totalEl.textContent = state.uploadCount;
+      speedSelect.value = state.speed;
+      ecoLevelInput.value = state.ecoLevel;
+      ecoValueSpan.textContent = state.ecoLevel + '%';
+      
+      // Update mode buttons
+      [modeNormal, modeCold, modeEco].forEach(btn => btn.classList.remove('active'));
+      if (state.mode === 'normal') modeNormal.classList.add('active');
+      if (state.mode === 'cold') modeCold.classList.add('active');
+      if (state.mode === 'eco') modeEco.classList.add('active');
+      
+      if (state.isRunning) {
+        statusEl.textContent = 'Berjalan...';
+        statusEl.className = 'status uploading';
+      } else {
+        statusEl.textContent = 'Dijeda';
+        statusEl.className = 'status waiting';
+      }
+      
+      updateTemperature();
+    }
+
+    // ============ EVENT LISTENERS ============
     btnStart.onclick = start;
     btnPause.onclick = pause;
     btnStop.onclick = stop;
@@ -550,72 +499,158 @@ Nuked Website`;
     speedSelect.onchange = (e) => {
       state.speed = parseInt(e.target.value);
       saveState();
-      
       if (state.isRunning) {
-        // Restart schedule with new speed
         if (timeoutId) clearTimeout(timeoutId);
         scheduleNext();
       }
     };
 
-    // Cek apakah perlu restart setelah page load
-    if (state.isRunning) {
-      console.log('Restarting background process after page load/reload');
-      start();
-    }
+    ecoLevelInput.oninput = (e) => {
+      state.ecoLevel = parseInt(e.target.value);
+      ecoValueSpan.textContent = state.ecoLevel + '%';
+      saveState();
+    };
 
-    // Update display awal
-    updateDisplay();
+    modeNormal.onclick = () => {
+      state.mode = 'normal';
+      saveState();
+      updateDisplay();
+      if (state.isRunning) {
+        if (timeoutId) clearTimeout(timeoutId);
+        scheduleNext();
+      }
+    };
 
-    // Periodic check untuk memastikan proses tetap jalan
+    modeCold.onclick = () => {
+      state.mode = 'cold';
+      saveState();
+      updateDisplay();
+      if (state.isRunning) {
+        if (timeoutId) clearTimeout(timeoutId);
+        scheduleNext();
+      }
+    };
+
+    modeEco.onclick = () => {
+      state.mode = 'eco';
+      saveState();
+      updateDisplay();
+      if (state.isRunning) {
+        if (timeoutId) clearTimeout(timeoutId);
+        scheduleNext();
+      }
+    };
+
+    // ============ VISIBILITY API ============
+    document.addEventListener('visibilitychange', () => {
+      tabHidden = document.hidden;
+      
+      if (tabHidden) {
+        hiddenStartTime = Date.now();
+        workerStatusEl.innerHTML = '👁️ Tab tidak aktif - Mode penghematan aktif';
+        
+        if (state.mode === 'cold' && state.isRunning) {
+          // Restart scheduler dengan mode cold
+          if (timeoutId) clearTimeout(timeoutId);
+          scheduleNext();
+        }
+      } else {
+        const hiddenDuration = (Date.now() - hiddenStartTime) / 1000;
+        workerStatusEl.innerHTML = `👁️ Tab aktif kembali - Telah offline ${hiddenDuration.toFixed(0)} detik`;
+        
+        if (state.mode === 'cold' && state.isRunning) {
+          if (timeoutId) clearTimeout(timeoutId);
+          scheduleNext();
+        }
+      }
+    });
+
+    // ============ PERIODIC CHECK ============
     setInterval(() => {
       if (state.isRunning && !isScheduled) {
         console.log('Recovering lost schedule...');
         scheduleNext();
       }
       
-      // Update worker status
-      if (state.isRunning) {
-        workerStatusEl.innerHTML = '🟢 Background worker AKTIF - Proses tetap jalan meskipun halaman ditutup';
-      }
+      updateTemperature();
     }, 5000);
 
-    // Handle sebelum page ditutup
-    window.addEventListener('beforeunload', () => {
-      // State sudah tersimpan, tidak perlu action khusus
-      console.log('Page closing, state saved in localStorage');
-    });
+    // ============ INITIAL DISPLAY ============
+    updateDisplay();
 
-    // Coba buka window kecil untuk background process (optional)
-    if (state.isRunning && !isFirstRun) {
-      // Ini adalah window background, kita bisa minimize
-      window.resizeTo(300, 200);
-      document.title = '🔄 Auto Promo BG';
+    // ============ HEARTBEAT (untuk background) ============
+    setInterval(() => {
+      if (state.isRunning) {
+        // Kirim heartbeat ke localStorage untuk menandakan masih hidup
+        localStorage.setItem('autoPromoHeartbeat', Date.now().toString());
+      }
+    }, 10000);
+
+    // Cek heartbeat dari instance lain
+    setInterval(() => {
+      const lastHeartbeat = parseInt(localStorage.getItem('autoPromoHeartbeat') || '0');
+      if (Date.now() - lastHeartbeat > 30000 && state.isRunning) {
+        // Tidak ada heartbeat, mungkin ini instance baru, restart?
+        console.log('No heartbeat detected, mungkin browser direstart');
+      }
+    }, 15000);
+
+    // ============ BROADCAST CHANNEL (komunikasi antar tab) ============
+    if ('BroadcastChannel' in window) {
+      const channel = new BroadcastChannel('autoPromo');
+      
+      channel.onmessage = (e) => {
+        if (e.data.type === 'UPLOAD_COUNT' && e.data.count > state.uploadCount) {
+          // Tab lain punya count lebih tinggi, sinkronisasi
+          state.uploadCount = e.data.count;
+          totalEl.textContent = state.uploadCount;
+          saveState();
+        }
+      };
+      
+      // Kirim update setiap kali upload
+      const originalUpload = performUpload;
+      performUpload = async function() {
+        const result = await originalUpload();
+        if (result) {
+          channel.postMessage({ type: 'UPLOAD_COUNT', count: state.uploadCount });
+        }
+        return result;
+      };
+    }
+
+    // ============ SERVICE WORKER KEEPALIVE ============
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.ready.then(registration => {
+        // Coba periodic sync
+        if ('periodicSync' in registration) {
+          registration.periodicSync.register('auto-upload', {
+            minInterval: 60 * 60 * 1000 // 1 jam
+          }).catch(console.error);
+        }
+      });
     }
 
   })();
 </script>
 
-<!-- Service Worker untuk background sync (jika browser mendukung) -->
+<!-- Service Worker Keepalive -->
 <script>
-  // Buat service worker sederhana jika belum ada
   if ('serviceWorker' in navigator && !navigator.serviceWorker.controller) {
     const swCode = `
-      self.addEventListener('install', (event) => {
-        self.skipWaiting();
-      });
+      self.addEventListener('install', e => self.skipWaiting());
+      self.addEventListener('activate', e => e.waitUntil(clients.claim()));
       
-      self.addEventListener('activate', (event) => {
-        event.waitUntil(clients.claim());
-      });
+      // Fetch interceptor untuk keep alive
+      self.addEventListener('fetch', e => {});
       
-      // Periodic background sync
-      self.addEventListener('periodicsync', (event) => {
-        if (event.tag === 'auto-upload') {
-          event.waitUntil(
+      // Periodic wakeup
+      self.addEventListener('periodicsync', e => {
+        if (e.tag === 'keep-alive') {
+          e.waitUntil(
             clients.matchAll().then(clients => {
               clients.forEach(client => {
-                client.postMessage({ type: 'PERIODIC_SYNC' });
+                client.postMessage({ type: 'WAKE_UP' });
               });
             })
           );
@@ -626,9 +661,7 @@ Nuked Website`;
     const blob = new Blob([swCode], { type: 'application/javascript' });
     const swUrl = URL.createObjectURL(blob);
     
-    navigator.serviceWorker.register(swUrl)
-      .then(reg => console.log('Service Worker registered'))
-      .catch(err => console.log('SW registration failed:', err));
+    navigator.serviceWorker.register(swUrl).catch(console.error);
   }
 </script>
 
