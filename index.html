@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Auto Promosi v2.0 - Infinite Mode</title>
+
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-family: 'Segoe UI', sans-serif;
+      background: linear-gradient(135deg, #0f172a, #1e293b, #334155);
+      color: white;
+    }
+
+    .card {
+      background: rgba(255, 255, 255, 0.06);
+      backdrop-filter: blur(12px);
+      padding: 35px 30px;
+      border-radius: 24px;
+      width: 420px;
+      max-width: 90%;
+      text-align: center;
+      box-shadow: 0 0 40px rgba(124, 58, 237, 0.7);
+      border: 1px solid rgba(167, 139, 250, 0.15);
+    }
+
+    h2 {
+      margin: 0 0 25px;
+      font-size: 1.8rem;
+      color: #c4b5fd;
+    }
+
+    .version {
+      font-size: 0.9rem;
+      opacity: 0.7;
+      margin-bottom: 15px;
+    }
+
+    .stat {
+      margin: 14px 0;
+      font-size: 1.05rem;
+    }
+
+    .highlight {
+      font-weight: bold;
+      color: #a78bfa;
+    }
+
+    .status {
+      font-weight: bold;
+      font-size: 1.1rem;
+      margin-top: 20px;
+      padding: 10px;
+      border-radius: 12px;
+      background: rgba(0,0,0,0.2);
+    }
+
+    .success  { background: rgba(34,197,94,0.25); color: #86efac; }
+    .uploading{ background: rgba(234,179,8,0.25);  color: #fde047; }
+    .error    { background: rgba(239,68,68,0.25);  color: #fca5a5; }
+    .waiting  { background: rgba(100,116,139,0.25); color: #cbd5e1; }
+
+    .controls {
+      margin-top: 30px;
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    button {
+      padding: 10px 20px;
+      border: none;
+      border-radius: 10px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .btn-start    { background: #6d28d9; color: white; }
+    .btn-pause    { background: #ca8a04; color: white; }
+    .btn-stop     { background: #b91c1c; color: white; }
+    .btn-superfast{ background: #ec4899; color: white; font-size: 0.95rem; }
+
+    button:hover {
+      filter: brightness(1.15);
+      transform: translateY(-1px);
+    }
+
+    select {
+      padding: 10px;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.1);
+      color: white;
+      border: 1px solid #6b7280;
+    }
+
+    .counter-badge {
+      background: rgba(168, 85, 247, 0.3);
+      border-radius: 30px;
+      padding: 5px 15px;
+      display: inline-block;
+      margin-bottom: 10px;
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+
+<div class="card">
+  <h2>Auto Upload Promosi</h2>
+  <div class="version">Versi: <span class="highlight">2.0 – Infinite Mode (Tanpa Batas)</span></div>
+  <div class="counter-badge">♾️ Unlimited Uploads</div>
+
+  <div class="stat">Total Upload: <span class="highlight" id="total">0</span></div>
+  <div class="stat">Sisa Upload: <span class="highlight" id="remaining">♾️ Tak terbatas</span></div>
+  <div class="stat">Upload berikutnya: <span class="highlight" id="countdown">—</span> detik</div>
+
+  <div class="stat">
+    Kecepatan: 
+    <select id="speed">
+      <option value="normal">Normal (5 detik)</option>
+      <option value="fast">Fast (3 detik)</option>
+      <option value="superfast" selected>Superfast (1.5 detik)</option>
+      <option value="instant">⚡ Instant (0 detik)</option>
+    </select>
+  </div>
+
+  <div class="status waiting" id="status">Menunggu mulai...</div>
+
+  <div class="controls">
+    <button class="btn-start" id="start">Mulai</button>
+    <button class="btn-pause" id="pause">Pause</button>
+    <button class="btn-stop" id="stop">Stop & Reset</button>
+  </div>
+</div>
+
+<script>
+  // Tidak ada batasan maksimal upload (infinite)
+  const SPEED_CONFIG = {
+    normal:    5000,
+    fast:      3000,
+    superfast: 1500,
+    instant:   0
+  };
+
+  let uploadCount   = 0;
+  let isRunning     = false;
+  let timer         = null;
+  let currentSpeed  = "superfast";
+  let intervalMs    = SPEED_CONFIG[currentSpeed];
+
+  const content = `NUKED!
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website
+Nuked Website`;
+
+  const totalEl     = document.getElementById("total");
+  const remainingEl = document.getElementById("remaining");
+  const countdownEl = document.getElementById("countdown");
+  const statusEl    = document.getElementById("status");
+  const speedSelect = document.getElementById("speed");
+  const btnStart    = document.getElementById("start");
+  const btnPause    = document.getElementById("pause");
+  const btnStop     = document.getElementById("stop");
+
+  async function uploadPaste() {
+    if (!isRunning) return;
+
+    statusEl.textContent = "Uploading...";
+    statusEl.className = "status uploading";
+
+    try {
+      const res = await fetch("https://pastefy.app/api/v2/paste", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "NUKED",
+          content: content,
+          visibility: "PUBLIC"
+        })
+      });
+
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+      uploadCount++;
+      totalEl.textContent = uploadCount;
+      // remainingEl tetap menampilkan simbol tak terbatas
+
+      statusEl.textContent = "Berhasil ✓";
+      statusEl.className = "status success";
+
+    } catch (err) {
+      statusEl.textContent = "Gagal ✗";
+      statusEl.className = "status error";
+    }
+
+    // Untuk mode instant (0 detik), langsung upload lagi
+    if (isRunning && intervalMs === 0) {
+      // Sedikit delay agar tidak memblokir event loop
+      setTimeout(() => uploadPaste(), 50);
+    }
+  }
+
+  function startCountdown() {
+    if (!isRunning) return;
+
+    // Mode instant (0 detik) tidak perlu countdown
+    if (intervalMs === 0) {
+      countdownEl.textContent = "⚡";
+      uploadPaste();
+      return;
+    }
+
+    let timeLeft = intervalMs / 1000;
+    countdownEl.textContent = timeLeft.toFixed(1);
+
+    timer = setInterval(() => {
+      if (!isRunning) {
+        clearInterval(timer);
+        return;
+      }
+
+      timeLeft -= 0.1;
+      countdownEl.textContent = timeLeft > 0 ? timeLeft.toFixed(1) : "0.0";
+
+      if (timeLeft <= 0) {
+        uploadPaste();
+        timeLeft = intervalMs / 1000;
+      }
+    }, 100);
+  }
+
+  function updateSpeed() {
+    intervalMs = SPEED_CONFIG[currentSpeed];
+    if (isRunning) {
+      clearInterval(timer);
+      startCountdown();
+    }
+  }
+
+  btnStart.onclick = () => {
+    if (isRunning) return;
+    isRunning = true;
+    statusEl.textContent = "Dimulai...";
+    statusEl.className = "status uploading";
+    startCountdown(); // Langsung memulai mekanisme upload
+  };
+
+  btnPause.onclick = () => {
+    isRunning = false;
+    clearInterval(timer);
+    statusEl.textContent = "Dijeda ⏸️";
+    statusEl.className = "status waiting";
+    countdownEl.textContent = "—";
+  };
+
+  btnStop.onclick = () => {
+    isRunning = false;
+    clearInterval(timer);
+    uploadCount = 0;
+    totalEl.textContent = "0";
+    remainingEl.innerHTML = "♾️ Tak terbatas";
+    countdownEl.textContent = "—";
+    statusEl.textContent = "Dihentikan & direset";
+    statusEl.className = "status waiting";
+  };
+
+  speedSelect.onchange = (e) => {
+    currentSpeed = e.target.value;
+    updateSpeed();
+  };
+</script>
+
+</body>
+</html>
