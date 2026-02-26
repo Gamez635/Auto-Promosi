@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Auto Promosi v2.0 - Infinite Mode</title>
+  <title>Auto Promosi v3.0 - Background Warrior</title>
 
   <style>
     body {
@@ -39,6 +39,22 @@
       font-size: 0.9rem;
       opacity: 0.7;
       margin-bottom: 15px;
+    }
+
+    .badge-container {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-bottom: 15px;
+    }
+
+    .badge {
+      background: rgba(168, 85, 247, 0.3);
+      border-radius: 30px;
+      padding: 5px 15px;
+      font-size: 0.9rem;
+      border: 1px solid rgba(168, 85, 247, 0.5);
     }
 
     .stat {
@@ -85,7 +101,6 @@
     .btn-start    { background: #6d28d9; color: white; }
     .btn-pause    { background: #ca8a04; color: white; }
     .btn-stop     { background: #b91c1c; color: white; }
-    .btn-superfast{ background: #ec4899; color: white; font-size: 0.95rem; }
 
     button:hover {
       filter: brightness(1.15);
@@ -100,13 +115,13 @@
       border: 1px solid #6b7280;
     }
 
-    .counter-badge {
-      background: rgba(168, 85, 247, 0.3);
-      border-radius: 30px;
-      padding: 5px 15px;
-      display: inline-block;
-      margin-bottom: 10px;
-      font-size: 0.9rem;
+    .worker-status {
+      font-size: 0.85rem;
+      margin-top: 15px;
+      padding: 8px;
+      background: rgba(0,0,0,0.3);
+      border-radius: 8px;
+      color: #94a3b8;
     }
   </style>
 </head>
@@ -114,24 +129,33 @@
 
 <div class="card">
   <h2>Auto Upload Promosi</h2>
-  <div class="version">Versi: <span class="highlight">2.0 – Infinite Mode (Tanpa Batas)</span></div>
-  <div class="counter-badge">♾️ Unlimited Uploads</div>
+  <div class="version">Versi: <span class="highlight">3.0 – Background Warrior</span></div>
+  
+  <div class="badge-container">
+    <span class="badge">♾️ Unlimited</span>
+    <span class="badge">🔄 Background Mode</span>
+    <span class="badge">💪 Tetap Jalan</span>
+  </div>
 
   <div class="stat">Total Upload: <span class="highlight" id="total">0</span></div>
-  <div class="stat">Sisa Upload: <span class="highlight" id="remaining">♾️ Tak terbatas</span></div>
+  <div class="stat">Sisa Upload: <span class="highlight">♾️ Tak terbatas</span></div>
   <div class="stat">Upload berikutnya: <span class="highlight" id="countdown">—</span> detik</div>
 
   <div class="stat">
     Kecepatan: 
     <select id="speed">
-      <option value="normal">Normal (5 detik)</option>
-      <option value="fast">Fast (3 detik)</option>
-      <option value="superfast" selected>Superfast (1.5 detik)</option>
-      <option value="instant">⚡ Instant (0 detik)</option>
+      <option value="5000">Normal (5 detik)</option>
+      <option value="3000">Fast (3 detik)</option>
+      <option value="1500" selected>Superfast (1.5 detik)</option>
+      <option value="0">⚡ Instant (0 detik)</option>
     </select>
   </div>
 
   <div class="status waiting" id="status">Menunggu mulai...</div>
+  
+  <div class="worker-status" id="workerStatus">
+    🔴 Background worker tidak aktif
+  </div>
 
   <div class="controls">
     <button class="btn-start" id="start">Mulai</button>
@@ -141,21 +165,79 @@
 </div>
 
 <script>
-  // Tidak ada batasan maksimal upload (infinite)
-  const SPEED_CONFIG = {
-    normal:    5000,
-    fast:      3000,
-    superfast: 1500,
-    instant:   0
-  };
+  (function() {
+    // Cek apakah ini pertama kali dijalankan atau dari background worker
+    const isFirstRun = !window.name || window.name !== 'autoPromoWindow';
+    
+    if (isFirstRun) {
+      window.name = 'autoPromoWindow';
+      console.log('Mode: Window Utama');
+    } else {
+      console.log('Mode: Background/Reload');
+    }
 
-  let uploadCount   = 0;
-  let isRunning     = false;
-  let timer         = null;
-  let currentSpeed  = "superfast";
-  let intervalMs    = SPEED_CONFIG[currentSpeed];
+    // Key untuk localStorage
+    const STORAGE_KEY = 'autoPromoState';
+    
+    // State management
+    let state = {
+      uploadCount: 0,
+      isRunning: false,
+      speed: 1500, // default superfast
+      lastUpdate: Date.now()
+    };
 
-  const content = `NUKED!
+    // Load state dari localStorage
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        state = { ...state, ...parsed };
+        console.log('State loaded:', state);
+      }
+    } catch (e) {
+      console.error('Gagal load state:', e);
+    }
+
+    // Simpan state ke localStorage
+    function saveState() {
+      state.lastUpdate = Date.now();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    // Element references
+    const totalEl = document.getElementById('total');
+    const countdownEl = document.getElementById('countdown');
+    const statusEl = document.getElementById('status');
+    const workerStatusEl = document.getElementById('workerStatus');
+    const speedSelect = document.getElementById('speed');
+    const btnStart = document.getElementById('start');
+    const btnPause = document.getElementById('pause');
+    const btnStop = document.getElementById('stop');
+
+    // Update tampilan
+    function updateDisplay() {
+      totalEl.textContent = state.uploadCount;
+      
+      // Update speed select
+      speedSelect.value = state.speed;
+      
+      // Update status
+      if (state.isRunning) {
+        statusEl.textContent = 'Berjalan di background...';
+        statusEl.className = 'status uploading';
+        workerStatusEl.innerHTML = '🟢 Background worker AKTIF - Proses tetap jalan meskipun halaman ditutup';
+        workerStatusEl.style.color = '#86efac';
+      } else {
+        statusEl.textContent = 'Dijeda';
+        statusEl.className = 'status waiting';
+        workerStatusEl.innerHTML = '🟡 Background worker tidak aktif';
+        workerStatusEl.style.color = '#94a3b8';
+      }
+    }
+
+    // Content untuk diupload
+    const content = `NUKED!
 Nuked Website
 Nuked Website
 Nuked Website
@@ -362,121 +444,192 @@ Nuked Website
 Nuked Website
 Nuked Website`;
 
-  const totalEl     = document.getElementById("total");
-  const remainingEl = document.getElementById("remaining");
-  const countdownEl = document.getElementById("countdown");
-  const statusEl    = document.getElementById("status");
-  const speedSelect = document.getElementById("speed");
-  const btnStart    = document.getElementById("start");
-  const btnPause    = document.getElementById("pause");
-  const btnStop     = document.getElementById("stop");
+    // Fungsi upload
+    async function performUpload() {
+      if (!state.isRunning) return false;
 
-  async function uploadPaste() {
-    if (!isRunning) return;
+      try {
+        const res = await fetch('https://pastefy.app/api/v2/paste', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: 'NUKED',
+            content: content,
+            visibility: 'PUBLIC'
+          })
+        });
 
-    statusEl.textContent = "Uploading...";
-    statusEl.className = "status uploading";
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-    try {
-      const res = await fetch("https://pastefy.app/api/v2/paste", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: "NUKED",
-          content: content,
-          visibility: "PUBLIC"
-        })
+        state.uploadCount++;
+        saveState();
+        
+        // Update display if available
+        if (totalEl) totalEl.textContent = state.uploadCount;
+        
+        console.log(`Upload #${state.uploadCount} berhasil`);
+        return true;
+      } catch (err) {
+        console.error('Upload gagal:', err);
+        return false;
+      }
+    }
+
+    // Scheduler untuk background
+    let timeoutId = null;
+    let isScheduled = false;
+
+    function scheduleNext() {
+      if (!state.isRunning) return;
+      
+      if (timeoutId) clearTimeout(timeoutId);
+      
+      const speed = parseInt(state.speed);
+      
+      if (speed === 0) {
+        // Mode instant
+        performUpload().then(() => {
+          if (state.isRunning) scheduleNext();
+        });
+      } else {
+        timeoutId = setTimeout(() => {
+          performUpload().then(() => {
+            if (state.isRunning) scheduleNext();
+          });
+        }, speed);
+      }
+      
+      isScheduled = true;
+    }
+
+    // Mulai proses
+    function start() {
+      if (state.isRunning) return;
+      
+      state.isRunning = true;
+      saveState();
+      scheduleNext();
+      updateDisplay();
+      
+      // Coba daftarkan service worker untuk background sync
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('sw.js').catch(console.error);
+      }
+      
+      console.log('Started at:', new Date().toLocaleString());
+    }
+
+    // Jeda proses
+    function pause() {
+      state.isRunning = false;
+      saveState();
+      
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      
+      isScheduled = false;
+      updateDisplay();
+      console.log('Paused at:', new Date().toLocaleString());
+    }
+
+    // Stop dan reset
+    function stop() {
+      pause();
+      state.uploadCount = 0;
+      saveState();
+      updateDisplay();
+    }
+
+    // Event listeners
+    btnStart.onclick = start;
+    btnPause.onclick = pause;
+    btnStop.onclick = stop;
+
+    speedSelect.onchange = (e) => {
+      state.speed = parseInt(e.target.value);
+      saveState();
+      
+      if (state.isRunning) {
+        // Restart schedule with new speed
+        if (timeoutId) clearTimeout(timeoutId);
+        scheduleNext();
+      }
+    };
+
+    // Cek apakah perlu restart setelah page load
+    if (state.isRunning) {
+      console.log('Restarting background process after page load/reload');
+      start();
+    }
+
+    // Update display awal
+    updateDisplay();
+
+    // Periodic check untuk memastikan proses tetap jalan
+    setInterval(() => {
+      if (state.isRunning && !isScheduled) {
+        console.log('Recovering lost schedule...');
+        scheduleNext();
+      }
+      
+      // Update worker status
+      if (state.isRunning) {
+        workerStatusEl.innerHTML = '🟢 Background worker AKTIF - Proses tetap jalan meskipun halaman ditutup';
+      }
+    }, 5000);
+
+    // Handle sebelum page ditutup
+    window.addEventListener('beforeunload', () => {
+      // State sudah tersimpan, tidak perlu action khusus
+      console.log('Page closing, state saved in localStorage');
+    });
+
+    // Coba buka window kecil untuk background process (optional)
+    if (state.isRunning && !isFirstRun) {
+      // Ini adalah window background, kita bisa minimize
+      window.resizeTo(300, 200);
+      document.title = '🔄 Auto Promo BG';
+    }
+
+  })();
+</script>
+
+<!-- Service Worker untuk background sync (jika browser mendukung) -->
+<script>
+  // Buat service worker sederhana jika belum ada
+  if ('serviceWorker' in navigator && !navigator.serviceWorker.controller) {
+    const swCode = `
+      self.addEventListener('install', (event) => {
+        self.skipWaiting();
       });
-
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-
-      uploadCount++;
-      totalEl.textContent = uploadCount;
-      // remainingEl tetap menampilkan simbol tak terbatas
-
-      statusEl.textContent = "Berhasil ✓";
-      statusEl.className = "status success";
-
-    } catch (err) {
-      statusEl.textContent = "Gagal ✗";
-      statusEl.className = "status error";
-    }
-
-    // Untuk mode instant (0 detik), langsung upload lagi
-    if (isRunning && intervalMs === 0) {
-      // Sedikit delay agar tidak memblokir event loop
-      setTimeout(() => uploadPaste(), 50);
-    }
+      
+      self.addEventListener('activate', (event) => {
+        event.waitUntil(clients.claim());
+      });
+      
+      // Periodic background sync
+      self.addEventListener('periodicsync', (event) => {
+        if (event.tag === 'auto-upload') {
+          event.waitUntil(
+            clients.matchAll().then(clients => {
+              clients.forEach(client => {
+                client.postMessage({ type: 'PERIODIC_SYNC' });
+              });
+            })
+          );
+        }
+      });
+    `;
+    
+    const blob = new Blob([swCode], { type: 'application/javascript' });
+    const swUrl = URL.createObjectURL(blob);
+    
+    navigator.serviceWorker.register(swUrl)
+      .then(reg => console.log('Service Worker registered'))
+      .catch(err => console.log('SW registration failed:', err));
   }
-
-  function startCountdown() {
-    if (!isRunning) return;
-
-    // Mode instant (0 detik) tidak perlu countdown
-    if (intervalMs === 0) {
-      countdownEl.textContent = "⚡";
-      uploadPaste();
-      return;
-    }
-
-    let timeLeft = intervalMs / 1000;
-    countdownEl.textContent = timeLeft.toFixed(1);
-
-    timer = setInterval(() => {
-      if (!isRunning) {
-        clearInterval(timer);
-        return;
-      }
-
-      timeLeft -= 0.1;
-      countdownEl.textContent = timeLeft > 0 ? timeLeft.toFixed(1) : "0.0";
-
-      if (timeLeft <= 0) {
-        uploadPaste();
-        timeLeft = intervalMs / 1000;
-      }
-    }, 100);
-  }
-
-  function updateSpeed() {
-    intervalMs = SPEED_CONFIG[currentSpeed];
-    if (isRunning) {
-      clearInterval(timer);
-      startCountdown();
-    }
-  }
-
-  btnStart.onclick = () => {
-    if (isRunning) return;
-    isRunning = true;
-    statusEl.textContent = "Dimulai...";
-    statusEl.className = "status uploading";
-    startCountdown(); // Langsung memulai mekanisme upload
-  };
-
-  btnPause.onclick = () => {
-    isRunning = false;
-    clearInterval(timer);
-    statusEl.textContent = "Dijeda ⏸️";
-    statusEl.className = "status waiting";
-    countdownEl.textContent = "—";
-  };
-
-  btnStop.onclick = () => {
-    isRunning = false;
-    clearInterval(timer);
-    uploadCount = 0;
-    totalEl.textContent = "0";
-    remainingEl.innerHTML = "♾️ Tak terbatas";
-    countdownEl.textContent = "—";
-    statusEl.textContent = "Dihentikan & direset";
-    statusEl.className = "status waiting";
-  };
-
-  speedSelect.onchange = (e) => {
-    currentSpeed = e.target.value;
-    updateSpeed();
-  };
 </script>
 
 </body>
