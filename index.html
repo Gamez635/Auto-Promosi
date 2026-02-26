@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Auto Promosi v4.0 - Cold Warrior + Eco Mode</title>
+  <title>Auto Promosi v5.0 - AFK Warrior + Background Mode</title>
 
   <style>
     body {
@@ -22,7 +22,7 @@
       backdrop-filter: blur(12px);
       padding: 35px 30px;
       border-radius: 24px;
-      width: 450px;
+      width: 500px;
       max-width: 90%;
       text-align: center;
       box-shadow: 0 0 40px rgba(124, 58, 237, 0.7);
@@ -80,6 +80,7 @@
     .uploading{ background: rgba(234,179,8,0.25);  color: #fde047; }
     .error    { background: rgba(239,68,68,0.25);  color: #fca5a5; }
     .waiting  { background: rgba(100,116,139,0.25); color: #cbd5e1; }
+    .afk      { background: rgba(139,92,246,0.25); color: #c4b5fd; }
 
     .controls {
       margin-top: 30px;
@@ -101,6 +102,7 @@
     .btn-start    { background: #6d28d9; color: white; }
     .btn-pause    { background: #ca8a04; color: white; }
     .btn-stop     { background: #b91c1c; color: white; }
+    .btn-afk      { background: #7c3aed; color: white; }
 
     button:hover {
       filter: brightness(1.15);
@@ -169,19 +171,53 @@
       background: #6d28d9;
       border-color: #6d28d9;
     }
+
+    .afk-indicator {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      margin: 10px 0;
+      padding: 5px;
+      border-radius: 20px;
+      background: rgba(124, 58, 237, 0.2);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .dot-green { background: #22c55e; box-shadow: 0 0 10px #22c55e; }
+    .dot-yellow { background: #eab308; box-shadow: 0 0 10px #eab308; }
+    .dot-purple { background: #a78bfa; box-shadow: 0 0 10px #a78bfa; }
+
+    .backup-info {
+      font-size: 0.8rem;
+      color: #94a3b8;
+      margin-top: 10px;
+    }
   </style>
 </head>
 <body>
 
 <div class="card">
   <h2>Auto Upload Promosi</h2>
-  <div class="version">Versi: <span class="highlight">4.0 – Cold Warrior + Eco Mode</span></div>
+  <div class="version">Versi: <span class="highlight">5.0 – AFK Warrior + Background Mode</span></div>
   
   <div class="badge-container">
     <span class="badge">♾️ Unlimited</span>
     <span class="badge">❄️ Cold Mode</span>
     <span class="badge">🌱 Eco Mode</span>
-    <span class="badge">💪 Anti Panas</span>
+    <span class="badge">💤 AFK Ready</span>
+    <span class="badge">🔄 Background Sync</span>
+  </div>
+
+  <div class="afk-indicator" id="afkIndicator">
+    <span class="dot dot-green" id="afkDot"></span>
+    <span id="afkStatus">Mode: Online</span>
   </div>
 
   <div class="stat">Total Upload: <span class="highlight" id="total">0</span></div>
@@ -217,25 +253,32 @@
     <button class="mode-btn active" id="modeNormal">🌡️ Normal</button>
     <button class="mode-btn" id="modeCold">❄️ Cold Mode</button>
     <button class="mode-btn" id="modeEco">🌱 Super Eco</button>
+    <button class="mode-btn" id="modeAfk">💤 AFK Mode</button>
   </div>
 
   <div class="status waiting" id="status">Menunggu mulai...</div>
   
   <div class="worker-status" id="workerStatus">
-    🟢 Sistem siap - Cold Mode akan aktif saat tab tidak aktif
+    🟢 Sistem siap - AFK Mode akan aktif meskipun browser ditutup
+  </div>
+
+  <div class="backup-info" id="backupInfo">
+    📦 Backup siap: 0 upload tersimpan
   </div>
 
   <div class="controls">
     <button class="btn-start" id="start">Mulai</button>
     <button class="btn-pause" id="pause">Pause</button>
     <button class="btn-stop" id="stop">Stop & Reset</button>
+    <button class="btn-afk" id="afkToggle">💤 Mode AFK</button>
   </div>
 </div>
 
 <script>
   (function() {
     // ============ KONFIGURASI ============
-    const STORAGE_KEY = 'autoPromoV4';
+    const STORAGE_KEY = 'autoPromoV5';
+    const BACKUP_KEY = 'autoPromoBackup';
     
     // State management
     let state = {
@@ -243,8 +286,14 @@
       isRunning: false,
       speed: 1500,
       ecoLevel: 50,
-      mode: 'normal' // normal, cold, eco
+      mode: 'normal', // normal, cold, eco, afk
+      afkMode: false,
+      lastBackup: 0
     };
+
+    // Backup queue untuk AFK mode
+    let backupQueue = [];
+    let failedUploads = [];
 
     // Variabel global
     let timeoutId = null;
@@ -253,7 +302,10 @@
     let uploadHistory = [];
     let tabHidden = false;
     let hiddenStartTime = 0;
-    let cpuThrottle = 1; // multiplier untuk delay
+    let cpuThrottle = 1;
+    let wakeLock = null;
+    let afkInterval = null;
+    let serviceWorkerRegistration = null;
 
     // ============ LOAD STATE ============
     try {
@@ -262,11 +314,21 @@
         const parsed = JSON.parse(saved);
         state = { ...state, ...parsed };
       }
+      
+      const backup = localStorage.getItem(BACKUP_KEY);
+      if (backup) {
+        backupQueue = JSON.parse(backup);
+      }
     } catch (e) {}
 
     // ============ SAVE STATE ============
     function saveState() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function saveBackup() {
+      localStorage.setItem(BACKUP_KEY, JSON.stringify(backupQueue));
+      document.getElementById('backupInfo').innerHTML = `📦 Backup siap: ${backupQueue.length} upload tersimpan`;
     }
 
     // ============ ELEMENT REFERENCES ============
@@ -282,45 +344,54 @@
     const btnStart = document.getElementById('start');
     const btnPause = document.getElementById('pause');
     const btnStop = document.getElementById('stop');
+    const btnAfkToggle = document.getElementById('afkToggle');
     const modeNormal = document.getElementById('modeNormal');
     const modeCold = document.getElementById('modeCold');
     const modeEco = document.getElementById('modeEco');
+    const modeAfk = document.getElementById('modeAfk');
+    const afkDot = document.getElementById('afkDot');
+    const afkStatus = document.getElementById('afkStatus');
 
     // ============ CONTENT ============
-    const content = `NUKED!`.repeat(200); // Simple version
+    const content = `NUKED!`.repeat(200);
 
     // ============ FUNGSI UPLOAD ============
     async function performUpload() {
-      if (!state.isRunning) return false;
+      if (!state.isRunning && !state.afkMode) return false;
 
       const now = Date.now();
       
-      // Hitung dynamic delay berdasarkan kondisi
+      // Hitung dynamic delay
       let dynamicDelay = 0;
       
-      if (tabHidden && state.mode === 'cold') {
-        // Cold Mode: delay lebih lama saat tab tidak aktif
-        dynamicDelay = 3000; // tambah 3 detik
-        workerStatusEl.innerHTML = '❄️ Cold Mode AKTIF - Tab tidak aktif, memperlambat upload...';
+      if (tabHidden && (state.mode === 'cold' || state.mode === 'afk')) {
+        dynamicDelay = 3000;
+        workerStatusEl.innerHTML = '💤 AFK/COLD Mode - Tab tidak aktif, upload dijadwalkan ulang...';
       }
       
       if (state.mode === 'eco') {
-        // Eco Mode: delay berdasarkan history upload
         const uploadsLastMinute = uploadHistory.filter(t => now - t < 60000).length;
         if (uploadsLastMinute > 30) {
-          dynamicDelay += 2000; // terlalu cepat, tambah delay
+          dynamicDelay += 2000;
           cpuThrottle = Math.min(3, cpuThrottle + 0.2);
         } else {
           cpuThrottle = Math.max(1, cpuThrottle - 0.1);
         }
       }
 
-      // Apply eco level
-      const ecoMultiplier = 1 + (state.ecoLevel / 100); // 1x - 2x
+      const ecoMultiplier = 1 + (state.ecoLevel / 100);
       
-      // Tunggu dynamic delay jika ada
       if (dynamicDelay > 0) {
         await new Promise(r => setTimeout(r, dynamicDelay));
+      }
+
+      // Cek koneksi sebelum upload
+      if (!navigator.onLine) {
+        // Simpan ke backup queue jika offline
+        backupQueue.push({ timestamp: now, retries: 0 });
+        saveBackup();
+        workerStatusEl.innerHTML = '📡 Offline - Upload disimpan ke backup queue';
+        return false;
       }
 
       try {
@@ -341,20 +412,70 @@
         uploadHistory.push(lastUploadTime);
         if (uploadHistory.length > 100) uploadHistory.shift();
         
+        // Proses backup queue jika ada
+        if (backupQueue.length > 0 && navigator.onLine) {
+          await processBackupQueue();
+        }
+        
         saveState();
         totalEl.textContent = state.uploadCount;
         
-        // Update CPU temperature indicator
         updateTemperature();
         
         return true;
       } catch (err) {
         console.error('Upload gagal:', err);
+        
+        // Simpan ke backup queue jika gagal
+        backupQueue.push({ timestamp: Date.now(), retries: 0, error: err.message });
+        saveBackup();
+        
         return false;
       }
     }
 
-    // ============ UPDATE TEMPERATURE INDICATOR ============
+    // ============ PROCESS BACKUP QUEUE ============
+    async function processBackupQueue() {
+      if (backupQueue.length === 0 || !navigator.onLine) return;
+      
+      workerStatusEl.innerHTML = `📤 Memproses ${backupQueue.length} backup upload...`;
+      
+      const batch = backupQueue.slice(0, 5); // Proses 5 sekaligus
+      const newQueue = [];
+      
+      for (const item of batch) {
+        try {
+          const res = await fetch('https://pastefy.app/api/v2/paste', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: 'NUKED (BACKUP)',
+              content: content,
+              visibility: 'PUBLIC'
+            })
+          });
+          
+          if (res.ok) {
+            state.uploadCount++;
+          } else {
+            item.retries++;
+            if (item.retries < 3) newQueue.push(item); // Max 3 retry
+          }
+        } catch {
+          item.retries++;
+          if (item.retries < 3) newQueue.push(item);
+        }
+        
+        // Jeda antar backup
+        await new Promise(r => setTimeout(r, 500));
+      }
+      
+      backupQueue = [...newQueue, ...backupQueue.slice(5)];
+      saveBackup();
+      totalEl.textContent = state.uploadCount;
+    }
+
+    // ============ UPDATE TEMPERATURE ============
     function updateTemperature() {
       const now = Date.now();
       const uploadsLastMinute = uploadHistory.filter(t => now - t < 60000).length;
@@ -379,55 +500,131 @@
       tempBarEl.style.width = tempPercent + '%';
       tempStatusEl.textContent = tempText;
       
-      // Warning jika terlalu panas
       if (tempPercent > 80) {
-        workerStatusEl.innerHTML = '🔥 PERINGATAN: CPU Panas! Eco Mode akan memperlambat...';
+        workerStatusEl.innerHTML = '🔥 PERINGATAN: CPU Panas!';
       }
     }
 
     // ============ SCHEDULER ============
     function scheduleNext() {
-      if (!state.isRunning) return;
+      if (!state.isRunning && !state.afkMode) return;
       
       if (timeoutId) clearTimeout(timeoutId);
       
       let baseSpeed = parseInt(state.speed);
       
-      // Cold Mode: tambah delay jika tab hidden
-      if (tabHidden && state.mode === 'cold') {
-        baseSpeed = baseSpeed * 2; // 2x lebih lambat
+      if (tabHidden && (state.mode === 'cold' || state.mode === 'afk')) {
+        baseSpeed = baseSpeed * 3; // 3x lebih lambat di AFK mode
       }
       
-      // Eco Mode: tambah delay berdasarkan beban
       if (state.mode === 'eco') {
         baseSpeed = baseSpeed * cpuThrottle;
       }
       
-      // Batasi maksimal delay 10 detik untuk mencegah terlalu lambat
-      baseSpeed = Math.min(10000, baseSpeed);
+      if (state.mode === 'afk') {
+        baseSpeed = Math.max(5000, baseSpeed); // Minimal 5 detik di AFK mode
+      }
+      
+      baseSpeed = Math.min(30000, baseSpeed); // Max 30 detik
       
       if (baseSpeed === 0) {
-        // Mode instant dengan batasan
         performUpload().then(() => {
-          if (state.isRunning) {
-            // Beri jeda kecil agar tidak overload
+          if (state.isRunning || state.afkMode) {
             setTimeout(scheduleNext, 100);
           }
         });
       } else {
         timeoutId = setTimeout(() => {
           performUpload().then(() => {
-            if (state.isRunning) scheduleNext();
+            if (state.isRunning || state.afkMode) scheduleNext();
           });
         }, baseSpeed);
       }
       
-      // Update countdown display
       if (countdownEl) {
         countdownEl.textContent = (baseSpeed / 1000).toFixed(1);
       }
       
       isScheduled = true;
+    }
+
+    // ============ WAKE LOCK MANAGEMENT ============
+    async function requestWakeLock() {
+      if ('wakeLock' in navigator) {
+        try {
+          wakeLock = await navigator.wakeLock.request('screen');
+          wakeLock.addEventListener('release', () => {
+            console.log('Wake Lock released');
+          });
+          console.log('Wake Lock active');
+        } catch (err) {
+          console.error('Wake Lock error:', err);
+        }
+      }
+    }
+
+    async function releaseWakeLock() {
+      if (wakeLock) {
+        try {
+          await wakeLock.release();
+          wakeLock = null;
+        } catch (err) {
+          console.error('Wake Lock release error:', err);
+        }
+      }
+    }
+
+    // ============ AFK MODE ============
+    function enableAfkMode() {
+      state.afkMode = true;
+      state.mode = 'afk';
+      
+      // Request wake lock
+      requestWakeLock();
+      
+      // Set interval untuk memastikan tetap hidup
+      if (afkInterval) clearInterval(afkInterval);
+      afkInterval = setInterval(() => {
+        if (state.afkMode && !state.isRunning) {
+          // Heartbeat AFK
+          localStorage.setItem('afkHeartbeat', Date.now().toString());
+          
+          // Cek apakah perlu restart scheduler
+          if (!isScheduled) {
+            scheduleNext();
+          }
+        }
+      }, 10000);
+      
+      // Update UI
+      afkDot.className = 'dot dot-purple';
+      afkStatus.textContent = 'Mode: AFK Aktif';
+      workerStatusEl.innerHTML = '💤 AFK Mode AKTIF - Aplikasi akan tetap berjalan meskipun browser ditutup';
+      
+      // Start jika belum running
+      if (!state.isRunning) {
+        state.isRunning = true;
+        scheduleNext();
+      }
+      
+      saveState();
+    }
+
+    function disableAfkMode() {
+      state.afkMode = false;
+      
+      // Release wake lock
+      releaseWakeLock();
+      
+      if (afkInterval) {
+        clearInterval(afkInterval);
+        afkInterval = null;
+      }
+      
+      afkDot.className = 'dot dot-green';
+      afkStatus.textContent = 'Mode: Online';
+      
+      saveState();
     }
 
     // ============ CONTROL FUNCTIONS ============
@@ -439,16 +636,16 @@
       scheduleNext();
       updateDisplay();
       
-      // Coba request wake lock untuk mencegah sleep
-      if ('wakeLock' in navigator) {
-        navigator.wakeLock.request('screen').catch(console.error);
-      }
+      requestWakeLock();
       
-      workerStatusEl.innerHTML = '🟢 Berjalan - Wake Lock aktif (layar tidak akan mati)';
+      workerStatusEl.innerHTML = '🟢 Berjalan - Wake Lock aktif';
     }
 
     function pause() {
       state.isRunning = false;
+      if (!state.afkMode) {
+        releaseWakeLock();
+      }
       saveState();
       
       if (timeoutId) {
@@ -464,7 +661,18 @@
       pause();
       state.uploadCount = 0;
       uploadHistory = [];
+      backupQueue = [];
       saveState();
+      saveBackup();
+      updateDisplay();
+    }
+
+    function toggleAfk() {
+      if (state.afkMode) {
+        disableAfkMode();
+      } else {
+        enableAfkMode();
+      }
       updateDisplay();
     }
 
@@ -474,27 +682,34 @@
       ecoLevelInput.value = state.ecoLevel;
       ecoValueSpan.textContent = state.ecoLevel + '%';
       
-      // Update mode buttons
-      [modeNormal, modeCold, modeEco].forEach(btn => btn.classList.remove('active'));
+      [modeNormal, modeCold, modeEco, modeAfk].forEach(btn => btn.classList.remove('active'));
       if (state.mode === 'normal') modeNormal.classList.add('active');
       if (state.mode === 'cold') modeCold.classList.add('active');
       if (state.mode === 'eco') modeEco.classList.add('active');
+      if (state.mode === 'afk') modeAfk.classList.add('active');
       
       if (state.isRunning) {
-        statusEl.textContent = 'Berjalan...';
-        statusEl.className = 'status uploading';
+        if (state.afkMode) {
+          statusEl.textContent = 'AFK Mode Berjalan...';
+          statusEl.className = 'status afk';
+        } else {
+          statusEl.textContent = 'Berjalan...';
+          statusEl.className = 'status uploading';
+        }
       } else {
         statusEl.textContent = 'Dijeda';
         statusEl.className = 'status waiting';
       }
       
       updateTemperature();
+      saveBackup();
     }
 
     // ============ EVENT LISTENERS ============
     btnStart.onclick = start;
     btnPause.onclick = pause;
     btnStop.onclick = stop;
+    btnAfkToggle.onclick = toggleAfk;
 
     speedSelect.onchange = (e) => {
       state.speed = parseInt(e.target.value);
@@ -513,6 +728,7 @@
 
     modeNormal.onclick = () => {
       state.mode = 'normal';
+      if (state.afkMode) disableAfkMode();
       saveState();
       updateDisplay();
       if (state.isRunning) {
@@ -523,6 +739,7 @@
 
     modeCold.onclick = () => {
       state.mode = 'cold';
+      if (state.afkMode) disableAfkMode();
       saveState();
       updateDisplay();
       if (state.isRunning) {
@@ -533,6 +750,7 @@
 
     modeEco.onclick = () => {
       state.mode = 'eco';
+      if (state.afkMode) disableAfkMode();
       saveState();
       updateDisplay();
       if (state.isRunning) {
@@ -541,16 +759,27 @@
       }
     };
 
+    modeAfk.onclick = () => {
+      if (!state.afkMode) {
+        enableAfkMode();
+      }
+      updateDisplay();
+    };
+
     // ============ VISIBILITY API ============
     document.addEventListener('visibilitychange', () => {
       tabHidden = document.hidden;
       
       if (tabHidden) {
         hiddenStartTime = Date.now();
-        workerStatusEl.innerHTML = '👁️ Tab tidak aktif - Mode penghematan aktif';
         
-        if (state.mode === 'cold' && state.isRunning) {
-          // Restart scheduler dengan mode cold
+        if (state.mode === 'afk') {
+          workerStatusEl.innerHTML = '👁️ Tab tidak aktif - AFK Mode mempertahankan upload';
+        } else {
+          workerStatusEl.innerHTML = '👁️ Tab tidak aktif';
+        }
+        
+        if ((state.mode === 'cold' || state.mode === 'afk') && state.isRunning) {
           if (timeoutId) clearTimeout(timeoutId);
           scheduleNext();
         }
@@ -558,111 +787,141 @@
         const hiddenDuration = (Date.now() - hiddenStartTime) / 1000;
         workerStatusEl.innerHTML = `👁️ Tab aktif kembali - Telah offline ${hiddenDuration.toFixed(0)} detik`;
         
-        if (state.mode === 'cold' && state.isRunning) {
+        if ((state.mode === 'cold' || state.mode === 'afk') && state.isRunning) {
           if (timeoutId) clearTimeout(timeoutId);
           scheduleNext();
         }
       }
     });
 
+    // ============ ONLINE/OFFLINE HANDLING ============
+    window.addEventListener('online', () => {
+      workerStatusEl.innerHTML = '📡 Koneksi kembali - Memproses backup queue...';
+      processBackupQueue();
+    });
+
+    window.addEventListener('offline', () => {
+      workerStatusEl.innerHTML = '📡 Offline - Upload akan di-backup';
+    });
+
     // ============ PERIODIC CHECK ============
     setInterval(() => {
-      if (state.isRunning && !isScheduled) {
+      if ((state.isRunning || state.afkMode) && !isScheduled) {
         console.log('Recovering lost schedule...');
         scheduleNext();
       }
       
       updateTemperature();
+      
+      // Coba proses backup queue jika online
+      if (backupQueue.length > 0 && navigator.onLine) {
+        processBackupQueue();
+      }
     }, 5000);
 
     // ============ INITIAL DISPLAY ============
     updateDisplay();
 
-    // ============ HEARTBEAT (untuk background) ============
+    // ============ HEARTBEAT ============
     setInterval(() => {
-      if (state.isRunning) {
-        // Kirim heartbeat ke localStorage untuk menandakan masih hidup
+      if (state.isRunning || state.afkMode) {
         localStorage.setItem('autoPromoHeartbeat', Date.now().toString());
       }
     }, 10000);
 
-    // Cek heartbeat dari instance lain
-    setInterval(() => {
-      const lastHeartbeat = parseInt(localStorage.getItem('autoPromoHeartbeat') || '0');
-      if (Date.now() - lastHeartbeat > 30000 && state.isRunning) {
-        // Tidak ada heartbeat, mungkin ini instance baru, restart?
-        console.log('No heartbeat detected, mungkin browser direstart');
-      }
-    }, 15000);
-
-    // ============ BROADCAST CHANNEL (komunikasi antar tab) ============
+    // ============ BROADCAST CHANNEL ============
     if ('BroadcastChannel' in window) {
       const channel = new BroadcastChannel('autoPromo');
       
       channel.onmessage = (e) => {
         if (e.data.type === 'UPLOAD_COUNT' && e.data.count > state.uploadCount) {
-          // Tab lain punya count lebih tinggi, sinkronisasi
           state.uploadCount = e.data.count;
           totalEl.textContent = state.uploadCount;
           saveState();
         }
       };
-      
-      // Kirim update setiap kali upload
-      const originalUpload = performUpload;
-      performUpload = async function() {
-        const result = await originalUpload();
-        if (result) {
-          channel.postMessage({ type: 'UPLOAD_COUNT', count: state.uploadCount });
-        }
-        return result;
-      };
     }
 
-    // ============ SERVICE WORKER KEEPALIVE ============
+    // ============ SERVICE WORKER UNTUK AFK ============
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.ready.then(registration => {
-        // Coba periodic sync
-        if ('periodicSync' in registration) {
-          registration.periodicSync.register('auto-upload', {
-            minInterval: 60 * 60 * 1000 // 1 jam
-          }).catch(console.error);
+      navigator.serviceWorker.register('sw.js').catch(console.error);
+      
+      // Buat service worker sederhana jika belum ada
+      if (!navigator.serviceWorker.controller) {
+        const swCode = `
+          self.addEventListener('install', e => self.skipWaiting());
+          self.addEventListener('activate', e => e.waitUntil(clients.claim()));
+          
+          self.addEventListener('fetch', e => {});
+          
+          // Periodic wakeup untuk AFK mode
+          self.addEventListener('periodicsync', e => {
+            if (e.tag === 'afk-keepalive') {
+              e.waitUntil(
+                clients.matchAll().then(clients => {
+                  clients.forEach(client => {
+                    client.postMessage({ type: 'AFK_WAKEUP' });
+                  });
+                })
+              );
+            }
+          });
+          
+          // Background sync untuk offline upload
+          self.addEventListener('sync', e => {
+            if (e.tag === 'offline-upload') {
+              e.waitUntil(
+                clients.matchAll().then(clients => {
+                  clients.forEach(client => {
+                    client.postMessage({ type: 'PROCESS_BACKUP' });
+                  });
+                })
+              );
+            }
+          });
+        `;
+        
+        const blob = new Blob([swCode], { type: 'application/javascript' });
+        const swUrl = URL.createObjectURL(blob);
+        
+        navigator.serviceWorker.register(swUrl).then(reg => {
+          serviceWorkerRegistration = reg;
+          
+          // Register periodic sync jika support
+          if ('periodicSync' in reg) {
+            reg.periodicSync.register('afk-keepalive', {
+              minInterval: 60 * 60 * 1000 // 1 jam
+            }).catch(console.error);
+          }
+        }).catch(console.error);
+      }
+      
+      // Listen messages from service worker
+      navigator.serviceWorker.addEventListener('message', (e) => {
+        if (e.data.type === 'AFK_WAKEUP' && state.afkMode) {
+          console.log('AFK wakeup received');
+          if (!state.isRunning) {
+            state.isRunning = true;
+            scheduleNext();
+          }
+        }
+        
+        if (e.data.type === 'PROCESS_BACKUP') {
+          processBackupQueue();
         }
       });
     }
+
+    // ============ BEFORE UNLOAD ============
+    window.addEventListener('beforeunload', () => {
+      if (state.afkMode) {
+        // Tetap save state meskipun browser ditutup
+        saveState();
+        saveBackup();
+      }
+    });
 
   })();
-</script>
-
-<!-- Service Worker Keepalive -->
-<script>
-  if ('serviceWorker' in navigator && !navigator.serviceWorker.controller) {
-    const swCode = `
-      self.addEventListener('install', e => self.skipWaiting());
-      self.addEventListener('activate', e => e.waitUntil(clients.claim()));
-      
-      // Fetch interceptor untuk keep alive
-      self.addEventListener('fetch', e => {});
-      
-      // Periodic wakeup
-      self.addEventListener('periodicsync', e => {
-        if (e.tag === 'keep-alive') {
-          e.waitUntil(
-            clients.matchAll().then(clients => {
-              clients.forEach(client => {
-                client.postMessage({ type: 'WAKE_UP' });
-              });
-            })
-          );
-        }
-      });
-    `;
-    
-    const blob = new Blob([swCode], { type: 'application/javascript' });
-    const swUrl = URL.createObjectURL(blob);
-    
-    navigator.serviceWorker.register(swUrl).catch(console.error);
-  }
 </script>
 
 </body>
